@@ -1,0 +1,65 @@
+[workspace]
+members = ["crates/courier-core", "crates/courier-testkit", "crates/courier-worker", "."]
+default-members = ["crates/courier-core", "crates/courier-worker", "."]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+description = "Cross-platform filesystem inbox courier and non-intrusive wake daemon for local AI coding agents"
+
+[workspace.dependencies]
+anyhow = "1.0"
+async-trait = "0.1.92"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+courier-core = { path = "crates/courier-core" }
+courier-testkit = { path = "crates/courier-testkit" }
+courier-worker = { path = "crates/courier-worker" }
+futures-util = { version = "0.3.34", features = ["sink", "std"] }
+hex = "0.4"
+libc = "0.2"
+notify = "8.2.2"
+regex = "1.11"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "process", "net"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tempfile = "3.19"
+thiserror = "2.0.21"
+tokio = { version = "1.44", features = ["full"] }
+tokio-tungstenite = "0.30.0"
+toml = "1.2"
+tungstenite = "0.30.0"
+url = "2.5"
+
+[package]
+name = "agent-courier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "agent-courier"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+courier-core.workspace = true
+courier-worker.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+courier-testkit.workspace = true
+libc.workspace = true
+rusqlite.workspace = true

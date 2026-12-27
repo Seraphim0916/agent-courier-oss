@@ -1,0 +1,166 @@
+# Agent Courier Configuration Template
+# Treat this file as execution-equivalent privilege; agent-courier writes it with mode 0600.
+
+# Local state directory (stores SQLite WAL ledger, daemon lock, UDS sockets, bridges, scratch, alerts, manifests).
+# Must NOT overlap (lexically or via symlinks) with any watched inbox_dir.
+state_dir = "/srv/agent/.local/state/agent-courier"
+
+# Fallback full directory scan interval in milliseconds (default: 60000 = 60s).
+poll_interval_ms = 60000
+
+# Event debounce window in milliseconds to coalesce rapid multi-file drops into one frozen batch.
+debounce_ms = 800
+
+# Minimum cooldown in seconds before re-notifying a revised file version.
+revision_hold_secs = 600
+
+# Rolling rate limiter window, maximum deliveries per target, and minimum spacing between sends.
+rate_limit_window_secs = 3600
+rate_limit_max_sends = 20
+min_send_interval_ms = 3000
+
+# Deferred start-confirmation grace window in seconds (S46 R3) for TransportAccepted batches
+# while a busy desktop/TUI conversation finishes a long tool turn.
+confirm_grace_secs = 600
+
+# Consecutive DeliveryUncertain outcomes before tripping the per-target circuit breaker.
+circuit_breaker_threshold = 3
+
+# Optional allowlist of environment variable names preserved across child CLI environment scrubbing
+# (for example, custom proxy URLs like ["ANTHROPIC_BASE_URL"]).
+preserve_env = []
+
+# Permission gate policy:
+# - "require_public_or_group_read" (default, fail-safe): skips 0600/0400 private files and hardlinks (nlink > 1).
+# - "allow_owner_read": explicit opt-in to process owner-only files.
+permission_policy = "require_public_or_group_read"
+
+[pure_ack]
+filename_patterns = [
+    '(?i)(?:^|[-_. ])(RECEIPT|ACK|PONG|NOTED)(?:[-_. ]|(?:\.[A-Za-z0-9._-]+)?$)',
+]
+header_patterns = [
+    '(?im)^\s*(?:<!--\s*courier:pure-ack\s*-->|x-agent-courier-ack:\s*true|#\s*pure-ack\b)',
+]
+
+# Operator alerts. With `dir` set, notices are written there as 0644 Markdown files
+# (COURIER-ALERT-<target>-<kind>-<ms>.md / COURIER-RESOLVED-...), so a courier-watched
+# controller inbox is woken by them. The directory must already exist and must not overlap
+# state_dir. Without `dir`, notices stay private (0600) under <state_dir>/alerts/.
+# Kinds: delivery-failing, circuit-halted, session-not-found, session-archived,
+# session-waiting-on-user, session-busy-stuck, stale-undelivered, scan-unavailable.
+[alerts]
+# dir = "/srv/agent/mailboxes/mailbox-controller"
+failure_threshold = 3          # attempts in a row without proven delivery (busy excluded)
+remind_after_secs = 3600       # unresolved events re-announce at most this often
+busy_alert_after_secs = 1800   # continuously busy this long -> session-busy-stuck
+stale_batch_alert_secs = 7200  # oldest undelivered/unconfirmed letter older than this
+notify_resolved = true
+
+# ---------------------------------------------------------------------------
+# Surface 1 & 2: OpenAI Codex (Desktop & CLI shared app-server via loopback WS)
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "codex-main"
+inbox_dir = "/srv/agent/mailboxes/mailbox-codex-main"
+session_id = "00000000-0000-4000-8000-000000000001"
+# Optional: stamped onto every pointer line as
+# "[courier-recipient role=<role> controller=<controller>] ..." so a compacted session still
+# knows who it is. Set both or neither; one token each: alphanumerics and -_.:@, max 64 chars.
+# `agent-courier register` keeps them when re-registering; change them with --role/--controller.
+role = "codex-main"
+controller = "lead"
+
+[targets.adapter]
+type = "codex_ws"
+ws_url = "ws://127.0.0.1:18796"
+timeout_ms = 8000
+
+# ---------------------------------------------------------------------------
+# Surface 3: OpenAI Codex CLI (Headless single-turn resume; never passes -s)
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "codex-worker"
+inbox_dir = "/srv/agent/mailboxes/mailbox-codex-worker"
+session_id = "00000000-0000-4000-8000-000000000002"
+
+[targets.adapter]
+type = "codex_cli"
+binary = "codex"
+workdir = "/srv/agent/workspace"
+sandbox_mode = "workspace-write"
+timeout_ms = 60000
+
+# ---------------------------------------------------------------------------
+# Surface 4: Claude Code CLI (Headless resume — strictly for dormant/closed sessions)
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "claude-worker"
+inbox_dir = "/srv/agent/mailboxes/mailbox-claude-worker"
+session_id = "00000000-0000-4000-8000-000000000003"
+
+[targets.adapter]
+type = "claude_cli"
+binary = "claude"
+workdir = "/srv/agent/workspace"
+timeout_ms = 60000
+
+# ---------------------------------------------------------------------------
+# Surface 5: Claude Desktop / Live TUI (via Two-Tier Resident LocalBridge)
+# Start inside the target conversation's background Bash tool:
+#   agent-courier --config ~/.config/agent-courier/config.toml \
+#     bridge --target claude-desktop claude-socket --transcript-dir ~/.claude/projects
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "claude-desktop"
+inbox_dir = "/srv/agent/mailboxes/mailbox-claude-desktop"
+session_id = "00000000-0000-4000-8000-000000000004"
+
+[targets.adapter]
+type = "local_bridge"
+timeout_ms = 25000
+
+# ---------------------------------------------------------------------------
+# Surface 6: Antigravity CLI (Headless resume; distinct from Desktop UUIDs)
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "agy-worker"
+inbox_dir = "/srv/agent/mailboxes/mailbox-agy-worker"
+session_id = "00000000-0000-4000-8000-000000000005"
+
+[targets.adapter]
+type = "agy_cli"
+binary = "agy"
+workdir = "/srv/agent/workspace"
+stream_json = false
+timeout_ms = 60000
+
+# ---------------------------------------------------------------------------
+# Surface 7: Antigravity Desktop (via Resident LocalBridge inside sidecar.json)
+# Start inside Antigravity sidecar:
+#   agent-courier --config ~/.config/agent-courier/config.toml \
+#     bridge --target agy-desktop agy-sidecar --transcript-root ~/.gemini/antigravity/brain
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "agy-desktop"
+inbox_dir = "/srv/agent/mailboxes/mailbox-agy-desktop"
+session_id = "00000000-0000-4000-8000-000000000006"
+
+[targets.adapter]
+type = "local_bridge"
+timeout_ms = 25000
+
+# ---------------------------------------------------------------------------
+# Surface 8: xAI Grok Build CLI (Headless --resume --prompt-file or ACP stdio)
+# ---------------------------------------------------------------------------
+[[targets]]
+id = "grok-worker"
+inbox_dir = "/srv/agent/mailboxes/mailbox-grok-worker"
+session_id = "00000000-0000-4000-8000-000000000007"
+
+[targets.adapter]
+type = "grok_cli"
+binary = "grok"
+workdir = "/srv/agent/workspace"
+mode = "headless_resume"
+timeout_ms = 60000
